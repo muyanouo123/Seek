@@ -1,0 +1,3 @@
+# 保证 Windows 批处理文件在任何 autocrlf 设置下都以 CRLF 检出，
+# 否则 cmd.exe 会把 LF 行尾解析成碎片命令（本项目曾踩坑）。
+*.bat text eol=crlf
