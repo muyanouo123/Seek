@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# 虚拟环境
+.venv/
+venv/
+
+# 密钥
+.env
+
+# 生成物
+reports/
+eval_output/
+
+# 前端（webui）
+webui/node_modules/
+webui/dist/
+webui/*.tsbuildinfo
+
+# 编辑器
+.idea/
