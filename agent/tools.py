@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from tools import filesystem, search, web
+from tools import browser, filesystem, search, web
 
 REGISTRY: list[dict] = [
     {
@@ -47,6 +47,32 @@ REGISTRY: list[dict] = [
                         "description": "最多保留多少字符",
                         "minimum": 1000,
                         "maximum": 30000,
+                    },
+                },
+                "required": ["url"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "fetch_url_js",
+            "description": "用无头浏览器（系统 Edge）读取网页正文，用于 fetch_url 读不到的 JS 渲染页或反爬站（如知乎、百度百科）。比 fetch_url 慢很多（约 5-40 秒），正文同样截断。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "url": {"type": "string", "description": "网页完整 URL"},
+                    "max_chars": {
+                        "type": "integer",
+                        "description": "最多保留多少字符",
+                        "minimum": 1000,
+                        "maximum": 30000,
+                    },
+                    "wait_ms": {
+                        "type": "integer",
+                        "description": "页面加载完成后额外等待 JS 渲染的毫秒数",
+                        "minimum": 0,
+                        "maximum": 15000,
                     },
                 },
                 "required": ["url"],
@@ -112,6 +138,13 @@ def _fetch_url(args: dict[str, Any]) -> str:
     return web.fetch_url(url, n)
 
 
+def _fetch_url_js(args: dict[str, Any]) -> str:
+    url = str(args.get("url", ""))
+    n = _to_int(args.get("max_chars"), 8000)
+    wait_ms = _to_int(args.get("wait_ms"), 3000)
+    return browser.fetch_url_js(url, n, wait_ms)
+
+
 def _save_notes(args: dict[str, Any]) -> str:
     return filesystem.save_notes(str(args.get("title", "note")), str(args.get("content", "")))
 
@@ -119,6 +152,7 @@ def _save_notes(args: dict[str, Any]) -> str:
 _HANDLERS: dict[str, Any] = {
     "web_search": _web_search,
     "fetch_url": _fetch_url,
+    "fetch_url_js": _fetch_url_js,
     "save_notes": _save_notes,
 }
 

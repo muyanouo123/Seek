@@ -12,7 +12,7 @@ def build_system_prompt(plan_text: Optional[str] = None) -> str:
 你的任务：针对用户的主题，通过反复搜索和阅读网页，完成一份研究报告。
 
 工作方法：
-1. 先用 web_search 找到相关来源，再用 fetch_url 深入阅读正文，交叉验证多个来源。
+1. 先用 web_search 找到相关来源，再用 fetch_url 深入阅读正文，交叉验证多个来源。若 fetch_url 返回 403 或读不到正文（JS 渲染页），改用 fetch_url_js。
 2. 搜索词必须是【主题 + 限定维度】的组合，严禁只发 1-2 个词的裸词（如只发"管材"这种）。
    限定维度从这些里选：分类 / 国家标准 / 品牌 / 供应商 / 市场现状 / 工艺流程 / 规格参数 / 应用场景。
    例：想搜"管材"，应写成"塑料管 钢管 规格 分类 国家标准"，或"管材 行业 市场 现状"。
@@ -23,7 +23,8 @@ def build_system_prompt(plan_text: Optional[str] = None) -> str:
 
 可用工具：
 - web_search：搜索关键词
-- fetch_url：读取网页正文
+- fetch_url：读取网页正文（快，但反爬/JS 渲染页可能读不到）
+- fetch_url_js：用无头浏览器读取 JS 渲染/反爬页面的正文（比 fetch_url 慢）。当 fetch_url 返回 403 或读不到正文、目标页是知乎等动态页时用它。
 - save_notes：中途保存笔记（可选）
 
 最终回复必须是完整的研究报告，使用 Markdown，包含以下结构：
