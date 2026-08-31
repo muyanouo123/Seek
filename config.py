@@ -29,6 +29,11 @@ class Config:
     memory_compact_chars: int = 60000
     memory_keep_turns: int = 2
     memory_hard_cap_chars: int = 120000
+    # 跨会话研究记忆（RAG）：检索历史事实/报告注入开局提示词
+    rag_enabled: bool = True
+    rag_top_facts: int = 4
+    rag_top_reports: int = 2
+    memory_db_path: Path = BASE_DIR / "data" / "agent_memory.db"
     # Web 服务（默认 8001：8000 常被其他本地服务占用）
     web_host: str = "127.0.0.1"
     web_port: int = 8001
@@ -53,6 +58,10 @@ def get_config() -> Config:
         memory_compact_chars=int(os.getenv("MEMORY_COMPACT_CHARS", "60000")),
         memory_keep_turns=int(os.getenv("MEMORY_KEEP_TURNS", "2")),
         memory_hard_cap_chars=int(os.getenv("MEMORY_HARD_CAP_CHARS", "120000")),
+        rag_enabled=os.getenv("RAG_ENABLED", "1").strip().lower() not in ("0", "false", "no", ""),
+        rag_top_facts=int(os.getenv("RAG_TOP_FACTS", "4")),
+        rag_top_reports=int(os.getenv("RAG_TOP_REPORTS", "2")),
+        memory_db_path=Path(os.getenv("MEMORY_DB_PATH", str(BASE_DIR / "data" / "agent_memory.db"))),
         web_host=os.getenv("WEB_HOST", "127.0.0.1"),
         web_port=int(os.getenv("WEB_PORT", "8001")),
     )

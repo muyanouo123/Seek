@@ -5,7 +5,7 @@ import datetime
 from typing import Optional
 
 
-def build_system_prompt(plan_text: Optional[str] = None) -> str:
+def build_system_prompt(plan_text: Optional[str] = None, memory_text: Optional[str] = None) -> str:
     today = datetime.date.today().isoformat()
     prompt = f"""你是一名严谨的深度研究助理。今天是 {today}。
 
@@ -40,4 +40,14 @@ def build_system_prompt(plan_text: Optional[str] = None) -> str:
 不要提前结束研究：只有当信息足够、你认为没有遗漏时，才输出最终报告。"""
     if plan_text:
         prompt += f"\n\n## 研究计划（遵循它，但若发现新方向也可自行调整）\n{plan_text}\n"
+    if memory_text:
+        prompt += (
+            "\n\n## 已有研究积累（历史研究的检索结果）\n"
+            "以下是跨会话记忆库按当前主题检索到的、以前研究沉淀过的事实与报告片段。\n"
+            "规则：只把它们当作【可复用的事实参考】，与本主题相关且可信的直接利用，"
+            "不要把与本主题无关的条目硬塞进报告；引用其中的事实时保留它给出的来源；"
+            "若你判断某条已过时或与当前问题冲突，以本次搜索到的新证据为准，并注明差异。\n"
+            + memory_text
+            + "\n"
+        )
     return prompt

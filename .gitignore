@@ -13,6 +13,7 @@ venv/
 # 生成物
 reports/
 eval_output/
+data/
 
 # 日志（可能含 API 响应/密钥）
 *.log

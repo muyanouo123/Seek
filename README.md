@@ -50,6 +50,7 @@ Aiagent1/
 │   ├── parsing.py          # 公共 JSON 解析（planner/memory/scoring 共用）
 │   ├── loop.py             # ★ 核心：事件驱动的工具调用循环
 │   ├── memory.py           # 上下文压缩：长研究不爆 context（第 3 步）
+│   ├── memory_store.py     # 跨会话研究记忆（RAG）：facts/报告入库 + BM25 检索
 │   ├── research.py         # 完整研究编排：计划→循环→落盘→事件收尾
 │   └── tools.py            # 工具注册表：名字 <-> JSON Schema <-> 执行函数
 ├── tools/
@@ -65,6 +66,7 @@ Aiagent1/
 │   └── run_eval.py         # 跑问题集 → 每题分数 → eval_output/results.json
 ├── mcp_server.py           # MCP 服务器：deep_research / list_reports / get_report（第 5 步）
 ├── reports/                # 自动生成的研究报告
+├── data/                   # 跨会话记忆库（agent_memory.db，运行时生成，已 gitignore）
 ├── eval_output/            # 评测轨迹（JSONL）+ 分数（results.json）
 └── .env.example            # 配置模板（复制为 .env 使用）
 ```
@@ -104,6 +106,14 @@ for step in range(max_iterations):
 - **Web**：FastAPI 每任务一个后台线程，事件 append 到列表（GIL 安全），SSE 流式推给前端；支持 `Last-Event-ID` 断线重连回放；关掉页面研究不中断，报告照存。
 - **MCP**：`deep_research`（带进度上报）/ `list_reports` / `get_report` 三个工具，stdio 传输。⚠️ MCP 下 stdout 只能走 JSON-RPC，所以所有调试日志都走 stderr（search.py 已处理）。
 
+### ④ 跨会话研究记忆（agent/memory_store.py，第 6 步）
+研究**会忘事**：每次研究都是空白的，之前查过的事实、写过的报告下次还要从头搜。RAG 的闭环是：
+
+- **写入侧**：① 上下文压缩时，从摘要里抠出的 `facts` 逐条存入 sqlite（`data/agent_memory.db`）；② 每次完成的最终报告也整体存一份。
+- **检索侧**：新一轮研究开局，用 **BM25** 按当前主题检索最相关的历史 facts/报告片段，作为"已有研究积累"注入系统提示词，告诉模型"相关且可信就直接复用、别再搜一遍"。
+- **为什么用 BM25 不用向量**：内网网关（DeepSeek 系）不提供 `/embeddings`，本地再挂 BGE 对个人项目是额外负担；记忆条目都是短文本，中文 bigram + ASCII 整词的关键词命中已经够准，而且**检索零 token、零网络、离线可用**。
+- **开关**：`RAG_ENABLED=0` 完全关闭（恢复旧行为）；CLI 直接 `python main.py --no-rag "主题"`。注入数量用 `RAG_TOP_FACTS` / `RAG_TOP_REPORTS` 控制。检索到命中时，SSE 会发一条 `memory_hits` 事件（含命中数与来源主题）。
+
 ## 配置：支持哪些模型
 
 `.env` 里配的是 **OpenAI 兼容**接口，国内主流供应商都能用：
@@ -124,10 +134,12 @@ for step in range(max_iterations):
 - [x] **第 3 步**：记忆/状态——`agent/memory.py` 上下文压缩，长研究不爆 context
 - [x] **第 4 步**：评测——`eval/scoring.py` 三维评分 + `python -m eval.run_eval`
 - [x] **第 5 步**：工具走 MCP 标准（`mcp_server.py`）+ 前端界面（`web/` + `webui/`）
+- [x] **第 6 步**：跨会话记忆（RAG）——`agent/memory_store.py` BM25 检索历史 facts/报告，开局注入提示词复用
 
 ## 已知局限
 
 - **报告写入端同时只跑一个**：Web 后端与 MCP 若同时落盘报告，文件名靠时间戳+slug 区分，一般不会冲突；但同一个 reports/ 目录若被多个进程写，历史列表可能短暂不一致。
+- **RAG 是关键词检索，不是语义检索**：记忆条目越多、主题越宽泛时，`RAG_TOP_FACTS`/`RAG_TOP_REPORTS` 越大，开局注入的提示词越长（会占一点上下文）。对"物料编码/供应商名/专有名词"这类标识符，关键词反而比语义更准；若以后想换成向量检索，`agent/memory_store.py` 的 `search()` 是唯一需要动的点（表结构不变）。
 - **前端是生产构建**（vite build 产物挂 FastAPI）；开发时改 `webui/` 用 `npm run dev` 走 5173 端口 + 代理，不需要重启后端。
 - **MCP 的 deep_research 是阻塞式调用**：研究跑完才返回报告（过程以进度条形式上报），客户端看不到最终报告前的中间正文。
 

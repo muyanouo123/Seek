@@ -73,6 +73,8 @@ def run_full_research(
         if report:
             try:
                 path = save_report(report, query)
+                if cfg.rag_enabled:
+                    _save_to_memory(cfg, query, report)
             except Exception as e:  # noqa: BLE001 - 报告没存上也不影响展示
                 on_event({"type": "error", "message": f"保存报告失败：{e}"})
         on_event({"type": "saved", "path": str(path) if path else None})
@@ -100,3 +102,13 @@ def run_full_research(
         "error": error,
         "compactions": compactions,
     }
+
+
+def _save_to_memory(cfg: Config, query: str, report: str) -> None:
+    """把完成的报告写入跨会话记忆库（RAG 写入侧）。失败静默，不影响主流程。"""
+    try:
+        from agent.memory_store import MemoryStore  # 延迟导入避免环
+
+        MemoryStore(cfg.memory_db_path).add_report(query, report)
+    except Exception:  # noqa: BLE001 - 记忆写入失败不影响研究
+        return

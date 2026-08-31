@@ -93,11 +93,13 @@ def compact_history(
     trigger_chars: int = 60000,
     keep_turns: int = 2,
     hard_cap_chars: int = 120000,
+    db_path: Optional[str] = None,
 ) -> tuple[list[dict], Optional[dict]]:
     """若消息太长且回合够多，把最早的回合折叠成一条摘要。
 
     返回 (新消息, 压缩信息 dict 或 None)。摘要调用失败时静默降级：返回原文，
-    绝不中断研究。
+    绝不中断研究。若给出 db_path，把摘要里的 facts 顺带写入跨会话记忆库
+    （RAG 的写入侧；失败静默，不影响主流程）。
     """
     if total_chars(messages) < trigger_chars:
         return messages, None
@@ -114,11 +116,14 @@ def compact_history(
     for t in turns[cut_count:]:
         kept_messages.extend(t)
 
-    summary = _summarize(llm, cut_messages)
-    if summary is None:
+    summary_msg, facts = _summarize(llm, cut_messages)
+    if summary_msg is None:
         return messages, None  # 降级：不压缩
 
-    new_messages = messages[:2] + [summary] + kept_messages
+    if db_path:
+        _persist_facts(messages, facts, db_path)
+
+    new_messages = messages[:2] + [summary_msg] + kept_messages
     before = total_chars(messages)
     after = total_chars(new_messages)
     return new_messages, {
@@ -130,10 +135,35 @@ def compact_history(
     }
 
 
-def _summarize(llm: LLM, messages: list[dict]) -> Optional[dict]:
+def _persist_facts(messages: list[dict], facts: list[str], db_path: str) -> None:
+    """把压缩摘出的 facts 写进跨会话记忆库。topic = 第一条 user 消息。
+
+    任何异常都不抛（记忆写入失败绝不阻断研究）。
+    """
+    if not facts:
+        return
+    query = next(
+        (m["content"] for m in messages
+         if m.get("role") == "user" and isinstance(m.get("content"), str)),
+        "",
+    )
+    if not query:
+        return
+    try:
+        from agent.memory_store import MemoryStore  # 延迟导入避免环
+
+        store = MemoryStore(db_path)
+        for f in facts:
+            store.add_fact(query, f)
+    except Exception:  # noqa: BLE001 - 记忆失败不影响研究
+        return
+
+
+def _summarize(llm: LLM, messages: list[dict]) -> tuple[Optional[dict], list[str]]:
     """把旧消息压成一条 assistant 摘要消息。单次非流式、无 tools 调用。
 
-    失败返回 None，调用方据此降级为不压缩。
+    失败返回 (None, [])，调用方据此降级为不压缩。第二个返回值是摘要里的
+    facts（供跨会话记忆库写入）。
     """
     try:
         text_parts: list[str] = []
@@ -158,7 +188,7 @@ def _summarize(llm: LLM, messages: list[dict]) -> Optional[dict]:
         )
         data = extract_json_object(reply.content or "")
         if not data:
-            return None
+            return None, []
 
         facts = [str(x) for x in (data.get("facts") or []) if x]
         sources = [str(x) for x in (data.get("sources") or []) if x]
@@ -173,9 +203,9 @@ def _summarize(llm: LLM, messages: list[dict]) -> Optional[dict]:
         # 用 user 角色而非 assistant：网关对 DeepSeek 思考模式要求 assistant 消息
         # 携带 reasoning_content 才能回传；摘要是我们注入的信息，不是模型思考产物，
         # 用 user 角色天然规避该校验（实测确认）。
-        return {"role": "user", "content": "\n".join(lines)}
+        return {"role": "user", "content": "\n".join(lines)}, facts
     except Exception:  # noqa: BLE001 - 摘要失败不影响研究
-        return None
+        return None, []
 
 
 def _debug_enabled() -> bool:

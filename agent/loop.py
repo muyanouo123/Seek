@@ -138,8 +138,35 @@ def run_research_stream(
             lines += [f"- {s}" for s in sq]
         plan_text = "要回答的子问题：\n" + "\n".join(lines)
 
+    # 跨会话记忆检索：把历史研究里相关的 facts/报告片段注入系统提示词
+    # （RAG 检索侧，纯 BM25 零 LLM；失败静默，不影响研究）
+    memory_text = None
+    if cfg.rag_enabled:
+        try:
+            from agent.memory_store import MemoryStore  # 延迟导入避免环
+
+            hits = MemoryStore(cfg.memory_db_path).search(
+                query, top_facts=cfg.rag_top_facts, top_reports=cfg.rag_top_reports
+            )
+        except Exception:  # noqa: BLE001 - 记忆检索失败不影响研究
+            hits = []
+        if hits:
+            lines = ["以下条目按相关度排序，标注了来源主题："]
+            for h in hits:
+                label = "事实" if h["type"] == "fact" else "报告片段"
+                lines.append(f"- [{label}·来自「{h['query']}」] {h['text']}")
+            memory_text = "\n".join(lines)
+            if on_event:
+                on_event(
+                    {
+                        "type": "memory_hits",
+                        "count": len(hits),
+                        "queries": [h["query"] for h in hits[:5]],
+                    }
+                )
+
     messages = [
-        {"role": "system", "content": prompts.build_system_prompt(plan_text)},
+        {"role": "system", "content": prompts.build_system_prompt(plan_text, memory_text)},
         {"role": "user", "content": query},
     ]
 
@@ -191,13 +218,15 @@ def run_research_stream(
             messages.append(_tool_message(tc, result))
 
         # 上下文压缩：消息太长且回合够多时，把最早几轮折叠成一条摘要
-        # （保留最近 keep_turns 轮细节，其余收进 facts/sources/open_questions）
+        # （保留最近 keep_turns 轮细节，其余收进 facts/sources/open_questions；
+        #   顺带把 facts 写入跨会话记忆库，供后续研究复用）
         messages, cinfo = compact_history(
             llm,
             messages,
             trigger_chars=cfg.memory_compact_chars,
             keep_turns=cfg.memory_keep_turns,
             hard_cap_chars=cfg.memory_hard_cap_chars,
+            db_path=str(cfg.memory_db_path),
         )
         if cinfo:
             if on_event:

@@ -1,9 +1,11 @@
 """入口：python main.py "研究主题"（不带参数则交互输入）。
 
 完整跑一遍：制定计划 → 工具循环研究 → 自动保存报告到 reports/ → 打印。
+RAG 检索注入默认开启；想复现旧的"无记忆"行为，加 --no-rag。
 """
 from __future__ import annotations
 
+import os
 import re
 import sys
 from datetime import datetime
@@ -33,12 +35,17 @@ console = Console()
 
 
 def main() -> None:
-    query = " ".join(sys.argv[1:]).strip()
+    raw_args = [a for a in sys.argv[1:] if a != "--no-rag"]
+    no_rag = len(raw_args) != len(sys.argv) - 1
+    query = " ".join(raw_args).strip()
     if not query:
         query = console.input("[bold]请输入研究主题：[/] ").strip()
     if not query:
         console.print("[red]主题不能为空。[/]")
         raise SystemExit(1)
+
+    if no_rag:
+        os.environ["RAG_ENABLED"] = "0"  # 必须在 get_config() 之前设置
 
     cfg = get_config()
     llm = LLM(cfg.base_url, cfg.api_key, cfg.model)
